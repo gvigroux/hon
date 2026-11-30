@@ -190,7 +190,6 @@ class HonClimateEntity(CoordinatorEntity, ClimateEntity):
         self._serialNumber  = appliance['serialNumber']
         self._fwVersion     = appliance['fwVersion']
         self._unique_id     = f"{self._mac}"
-        self._available     = True
         self._watcher       = None
         self._device        = coordinator.device
 
@@ -280,6 +279,9 @@ class HonClimateEntity(CoordinatorEntity, ClimateEntity):
 
         # Watcher is running, update is not allowed because the data may not be yet accurate
         if self._watcher != None:
+            # Keep the optimistic state, but publish availability (the appliance may have gone offline)
+            if update:
+                self.async_write_ha_state()
             return
 
 
@@ -334,7 +336,7 @@ class HonClimateEntity(CoordinatorEntity, ClimateEntity):
     @property
     def available(self):
         """Return True if entity is available."""
-        return self._available
+        return super().available and self._device.connected
 
     @property
     def device_info(self):

@@ -181,7 +181,7 @@ class HonBaseSensorEntity(CoordinatorEntity, SensorEntity):
         self._attr_native_value = self._device.get(self._key)
 
 
-        
+
 class HonBaseSwitchEntity(CoordinatorEntity, SwitchEntity):
     def __init__(self, coordinator, appliance, entity_description) -> None:
         super().__init__(coordinator)

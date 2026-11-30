@@ -276,7 +276,7 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
         if self._device.get("attributes.lastConnEvent.category") == "DISCONNECTED":
             _LOGGER.warning("HonSwitchEntity not available: DISCONNECTED")
             return False
-        
+
         setting = self._setting()
 
         if setting is None:
