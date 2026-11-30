@@ -39,6 +39,7 @@ class HonDevice(CoordinatorEntity):
         self._attributes            = {}
         self._statistics            = {}
         self._sticky_parameters     = {}
+        self._setting_keys          = frozenset()
 
 
     def __getitem__(self, item):
@@ -99,6 +100,23 @@ class HonDevice(CoordinatorEntity):
 
     def has(self, item, default=None):
         return self.get(item) != None
+
+    @property
+    def connected(self) -> bool:
+        """False only when the hOn cloud reports the appliance as offline.
+
+        Missing connection data counts as connected, so appliances that never
+        report lastConnEvent are not marked unavailable.
+        """
+        event = self.attributes.get("lastConnEvent")
+        if not isinstance(event, dict):
+            return True
+        return event.get("category") != "DISCONNECTED"
+
+    def is_setting(self, key) -> bool:
+        """True if key is a parameter of any command (a value sent to the appliance,
+        such as tempSel), False if it is only reported by it (a reading)."""
+        return key in self._setting_keys
 
     def getProgramName(self):
         try:
@@ -351,6 +369,13 @@ class HonDevice(CoordinatorEntity):
                     cmd = HonCommand(command, attr2, self._hon, self, multi=multi, program=program)
                     multi[program] = cmd
                     self._commands[command] = cmd
+
+        self._setting_keys = frozenset(
+            key
+            for command in self._commands.values()
+            for program in (command.get_programs() or {None: command}).values()
+            for key in program.parameters
+        )
 
     async def load_statistics(self):
         self._statistics = await self._hon.load_statistics(self)

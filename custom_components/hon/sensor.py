@@ -324,6 +324,12 @@ class HonBaseTemperature(HonBaseSensorEntity):
         self._attr_device_class = SensorDeviceClass.TEMPERATURE
         self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
 
+    # The cloud keeps the last reading of an offline appliance; don't show it as current.
+    # Settings (tempSel, a washer's temp) are the last chosen value, still valid while offline.
+    @property
+    def available(self) -> bool:
+        return super().available and (self._device.is_setting(self._key) or self._device.connected)
+
 
 class HonBaseHumidity(HonBaseSensorEntity):
     def __init__(self, hass, coordinator, entry, appliance, zone = "Z1", zone_name = "Zone 1") -> None:
@@ -333,6 +339,12 @@ class HonBaseHumidity(HonBaseSensorEntity):
         self._attr_device_class = SensorDeviceClass.HUMIDITY
         self._attr_native_unit_of_measurement = PERCENTAGE
         self._attr_icon = "mdi:water-percent"
+
+    # The cloud keeps the last reading of an offline appliance; don't show it as current.
+    # Settings (a target humidity) are the last chosen value, still valid while offline.
+    @property
+    def available(self) -> bool:
+        return super().available and (self._device.is_setting(self._key) or self._device.connected)
 
 
 
