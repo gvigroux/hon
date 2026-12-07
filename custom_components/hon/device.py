@@ -286,7 +286,13 @@ class HonDevice(CoordinatorEntity):
             command.set_program(program)
         # Return the new default command
         command = self._commands.get("startProgram")
-        self.update_command(command, self.attributes.get("parameters", {}))
+        if self._is_ac_cleaning(program):
+            # The hOn app starts AC cleaning programs with the program's default
+            # values. With the AC's current ones (e.g. echoStatus=1, another
+            # tempSel) the unit accepts Steri Clean 56 and drops it ~2 s later.
+            self._reset_to_defaults(command)
+        else:
+            self.update_command(command, self.attributes.get("parameters", {}))
         self._remember_sticky(parameters)
         self.update_command(command, parameters)
     
@@ -295,6 +301,21 @@ class HonDevice(CoordinatorEntity):
             self.attributes.setdefault("parameters", {})[key] = command.parameters.get(key).value
 
         return command
+
+    def _is_ac_cleaning(self, program):
+        return self.appliance_type == "AC" and str(program or "").startswith("iot_self_clean")
+
+    def _reset_to_defaults(self, command):
+        for key, param in command.parameters.items():
+            if key == "program" or isinstance(param, HonParameterFixed):
+                continue
+            default = getattr(param, "default", None)
+            if default is None:
+                continue
+            try:
+                param.value = default
+            except ValueError:
+                pass
 
     def get_setting(self, setting_key):
         command_name, parameter_key = setting_key.split(".", 1)
