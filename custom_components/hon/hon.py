@@ -309,6 +309,11 @@ class HonConnection:
                 command["programName"] = (
                     f"PROGRAMS.WM_WD.{program.upper()}"
                 )
+            elif device.appliance_type == "AC" and str(program).startswith("iot_self_clean"):
+                # The hOn app starts Self Clean / Steri Clean 56 as a named program:
+                # without programName (and prStr) the air conditioner ignores it.
+                command["programName"] = f"PROGRAMS.AC.{str(program).upper()}"
+                command["attributes"]["prStr"] = command["programName"]
             
         _LOGGER.debug((f"Command sent (send_command): {command}"))
 
