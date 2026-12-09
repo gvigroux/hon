@@ -22,12 +22,15 @@ class HonCommand:
         result = {}
         for parameter, attributes in parameters.items():
             # Some Haier AC models (e.g. AS25TAEHRA-THC / AS35TAEHRA-THC) report
-            # healthMode as fixedValue='0' in the retrieve schema even though the
-            # hardware and /commands/v1/send accept healthMode='1'/'0'. Promote it
-            # to an enum on settings/startProgram so it can be toggled and preserved
-            # across subsequent settings changes while keeping stopProgram at '0'.
+            # healthMode (and its firmware-linked ch2oCleaningStatus /
+            # pm2p5CleaningStatus flags) as fixedValue='0' in the retrieve schema
+            # even though the hardware and /commands/v1/send accept '1'/'0'. If
+            # ch2oCleaningStatus/pm2p5CleaningStatus stay '0' on subsequent
+            # settings commands, the AC firmware turns Health Mode back off.
+            # Promote all three to enums on settings/startProgram while keeping
+            # stopProgram fixed at '0'.
             if (
-                parameter == "healthMode"
+                parameter in ("healthMode", "ch2oCleaningStatus", "pm2p5CleaningStatus")
                 and attributes.get("typology") == "fixed"
                 and str(attributes.get("fixedValue", "0")) == "0"
                 and self._device.appliance_type == "AC"

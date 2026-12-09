@@ -203,6 +203,19 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
             value = "0" if turn_on else "1"
         return value
 
+    def _settings_payload(self, value: str) -> dict[str, str]:
+        payload = {self.entity_description.key: value}
+        if (
+            self.entity_description.key == "healthMode"
+            and self._device.appliance_type == "AC"
+            and "settings" in self._device.commands
+        ):
+            settings_params = self._device.commands["settings"].parameters
+            for linked_key in ("ch2oCleaningStatus", "pm2p5CleaningStatus"):
+                if linked_key in settings_params:
+                    payload[linked_key] = value
+        return payload
+
     @property
     def is_on(self) -> bool | None:
         """Return True if entity is on."""
@@ -227,7 +240,7 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
                 value = str(setting.min if self.invert else setting.max)
             else:
                 value = self._target_value(True)
-            await self._device.settings_command({self.entity_description.key: value}).send()
+            await self._device.settings_command(self._settings_payload(value)).send()
         else:
             value = self._target_value(True)
             await self.coordinator.async_set({self.entity_description.key: value})
@@ -253,7 +266,7 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
                 value = str(setting.max if self.invert else setting.min)
             else:
                 value = self._target_value(False)
-            await self._device.settings_command({self.entity_description.key: value}).send()
+            await self._device.settings_command(self._settings_payload(value)).send()
         else:
             value = self._target_value(False)
             await self.coordinator.async_set({self.entity_description.key: value})
