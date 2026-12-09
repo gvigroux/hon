@@ -66,7 +66,7 @@ from .const import(
     ClimateSwingVertical,
     ClimateEcoPilotMode)
 
-from .parameter import ( HonParameterRange )
+from .parameter import ( HonParameterFixed, HonParameterRange )
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -200,11 +200,29 @@ class HonClimateEntity(CoordinatorEntity, ClimateEntity):
         self._enable_turn_on_off_backwards_compatibility = False
         self._attr_fan_modes            = [] #[FAN_OFF, FAN_LOW, FAN_MEDIUM, FAN_HIGH, FAN_AUTO]
         self._attr_hvac_modes           = [HVACMode.HEAT, HVACMode.COOL, HVACMode.AUTO, HVACMode.FAN_ONLY, HVACMode.DRY, HVACMode.OFF]
-        self._attr_swing_modes          = [SWING_OFF, SWING_BOTH, SWING_VERTICAL, SWING_HORIZONTAL]
-        self._attr_supported_features   = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.FAN_MODE | ClimateEntityFeature.SWING_MODE | ClimateEntityFeature.TURN_OFF | ClimateEntityFeature.TURN_ON
+        self._attr_supported_features   = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.FAN_MODE | ClimateEntityFeature.TURN_OFF | ClimateEntityFeature.TURN_ON
         
         ''' hon specific values '''
         parameters = self._device.settings_command().parameters
+
+        # Only expose swing directions backed by non-fixed settings parameters.
+        self._has_vertical_swing = (
+            "windDirectionVertical" in parameters
+            and not isinstance(parameters["windDirectionVertical"], HonParameterFixed)
+        )
+        self._has_horizontal_swing = (
+            "windDirectionHorizontal" in parameters
+            and not isinstance(parameters["windDirectionHorizontal"], HonParameterFixed)
+        )
+        self._attr_swing_modes = [SWING_OFF]
+        if self._has_vertical_swing and self._has_horizontal_swing:
+            self._attr_swing_modes.append(SWING_BOTH)
+        if self._has_vertical_swing:
+            self._attr_swing_modes.append(SWING_VERTICAL)
+        if self._has_horizontal_swing:
+            self._attr_swing_modes.append(SWING_HORIZONTAL)
+        if self._has_vertical_swing or self._has_horizontal_swing:
+            self._attr_supported_features |= ClimateEntityFeature.SWING_MODE
         #_LOGGER.warning(parameters)
 
         # Set Min / Max temperatures
@@ -316,11 +334,13 @@ class HonClimateEntity(CoordinatorEntity, ClimateEntity):
 
     def update_swing_mode(self, swing_horizontal, swing_vertical):
         self._attr_swing_mode = SWING_OFF
-        if swing_horizontal == ClimateSwingHorizontal.AUTO and swing_vertical == ClimateSwingVertical.AUTO :
+        h_auto = self._has_horizontal_swing and str(swing_horizontal) == ClimateSwingHorizontal.AUTO
+        v_auto = self._has_vertical_swing and str(swing_vertical) == ClimateSwingVertical.AUTO
+        if h_auto and v_auto:
             self._attr_swing_mode = SWING_BOTH
-        elif swing_horizontal == ClimateSwingHorizontal.AUTO:
+        elif h_auto:
             self._attr_swing_mode = SWING_HORIZONTAL
-        elif swing_vertical == ClimateSwingVertical.AUTO:
+        elif v_auto:
             self._attr_swing_mode = SWING_VERTICAL
 
     @property
@@ -410,28 +430,30 @@ class HonClimateEntity(CoordinatorEntity, ClimateEntity):
 
 
     async def async_set_swing_mode(self, swing_mode: str):
-        
+        parameters = {}
         if swing_mode == SWING_BOTH:
-            parameters = {'windDirectionHorizontal': ClimateSwingHorizontal.AUTO, 'windDirectionVertical': ClimateSwingVertical.AUTO}
-
-        elif swing_mode == SWING_HORIZONTAL and self._device.get('windDirectionVertical') == ClimateSwingVertical.AUTO:
-            parameters = {'windDirectionHorizontal': ClimateSwingHorizontal.AUTO, 'windDirectionVertical': ClimateSwingVertical.MIDDLE}
+            if self._has_horizontal_swing:
+                parameters['windDirectionHorizontal'] = ClimateSwingHorizontal.AUTO
+            if self._has_vertical_swing:
+                parameters['windDirectionVertical'] = ClimateSwingVertical.AUTO
 
         elif swing_mode == SWING_HORIZONTAL:
-            parameters = {'windDirectionHorizontal': ClimateSwingHorizontal.AUTO}
-
-        elif swing_mode == SWING_VERTICAL and self._device.get('windDirectionHorizontal') == ClimateSwingHorizontal.AUTO:
-            parameters = {'windDirectionHorizontal': ClimateSwingHorizontal.MIDDLE, 'windDirectionVertical': ClimateSwingVertical.AUTO}
+            if self._has_horizontal_swing:
+                parameters['windDirectionHorizontal'] = ClimateSwingHorizontal.AUTO
+            if self._has_vertical_swing and str(self._device.get('windDirectionVertical')) == ClimateSwingVertical.AUTO:
+                parameters['windDirectionVertical'] = ClimateSwingVertical.MIDDLE
 
         elif swing_mode == SWING_VERTICAL:
-            parameters = {'windDirectionVertical': ClimateSwingVertical.AUTO}
+            if self._has_vertical_swing:
+                parameters['windDirectionVertical'] = ClimateSwingVertical.AUTO
+            if self._has_horizontal_swing and str(self._device.get('windDirectionHorizontal')) == ClimateSwingHorizontal.AUTO:
+                parameters['windDirectionHorizontal'] = ClimateSwingHorizontal.MIDDLE
 
         else: #off
-            parameters = {}
-            if self._device.get('windDirectionHorizontal') == ClimateSwingHorizontal.AUTO:
-                parameters['windDirectionHorizontal'] =  ClimateSwingHorizontal.MIDDLE
-            if self._device.get('windDirectionVertical') == ClimateSwingVertical.AUTO:
-                parameters['windDirectionVertical'] =  ClimateSwingVertical.MIDDLE
+            if self._has_horizontal_swing and str(self._device.get('windDirectionHorizontal')) == ClimateSwingHorizontal.AUTO:
+                parameters['windDirectionHorizontal'] = ClimateSwingHorizontal.MIDDLE
+            if self._has_vertical_swing and str(self._device.get('windDirectionVertical')) == ClimateSwingVertical.AUTO:
+                parameters['windDirectionVertical'] = ClimateSwingVertical.MIDDLE
 
         self._attr_swing_mode = swing_mode
         await self._device.settings_command(parameters).send()

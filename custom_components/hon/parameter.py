@@ -136,8 +136,9 @@ class HonParameterEnum(HonParameter):
 
     @value.setter
     def value(self, value):
-        if value in self.values:
-            self._value = value
+        str_val = str(value)
+        if str_val in self.values:
+            self._value = str_val
         else:
             raise ValueError(f"ParameterEnum [{self.key}] Invalid value: {value} Allowed values: {self.values}")
 
