@@ -207,8 +207,8 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
     def is_on(self) -> bool | None:
         """Return True if entity is on."""
         if( self.invert == True ):
-            return self._device.get(self.entity_description.key, "1") == "0"
-        return self._device.get(self.entity_description.key, "0") == "1"
+            return str(self._device.get(self.entity_description.key, "1")) == "0"
+        return str(self._device.get(self.entity_description.key, "0")) == "1"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         if self.entity_description.key == "lightStatus":
@@ -223,12 +223,11 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
         if setting is not None:
             if type(setting) == HonParameter:
                 return
-            if self.invert:
-                setting.value = setting.min if isinstance(setting, HonParameterRange) else 0
+            if isinstance(setting, HonParameterRange):
+                value = str(setting.min if self.invert else setting.max)
             else:
-                setting.value = setting.max if isinstance(setting, HonParameterRange) else 1
-            await self._device.commands["settings"].send()
-            value = str(setting.value)
+                value = self._target_value(True)
+            await self._device.settings_command({self.entity_description.key: value}).send()
         else:
             value = self._target_value(True)
             await self.coordinator.async_set({self.entity_description.key: value})
@@ -250,12 +249,11 @@ class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
         if setting is not None:
             if type(setting) == HonParameter:
                 return
-            if self.invert:
-                setting.value = setting.max if isinstance(setting, HonParameterRange) else 1
+            if isinstance(setting, HonParameterRange):
+                value = str(setting.max if self.invert else setting.min)
             else:
-                setting.value = setting.min if isinstance(setting, HonParameterRange) else 0
-            await self._device.commands["settings"].send()
-            value = str(setting.value)
+                value = self._target_value(False)
+            await self._device.settings_command({self.entity_description.key: value}).send()
         else:
             value = self._target_value(False)
             await self.coordinator.async_set({self.entity_description.key: value})

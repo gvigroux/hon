@@ -132,7 +132,7 @@ class HonBaseBinarySensorEntity(CoordinatorEntity, BinarySensorEntity):
         self.async_write_ha_state()
 
     def coordinator_update(self):
-        self._attr_is_on = self._device.get(self._key) == "1"
+        self._attr_is_on = str(self._device.get(self._key)) == "1"
 
 class HonBaseSensorEntity(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, appliance, key, sensor_name) -> None:
