@@ -1,105 +1,70 @@
 import logging
 import re
-from .device import HonDevice
 from .const import DOMAIN, APPLIANCE_DEFAULT_NAME
-from .parameter import HonParameterFixed, HonParameterEnum, HonParameterRange, HonParameterProgram
+from .parameter import HonParameterRange
+from .program import HonProgramEntity
 
 from homeassistant.core import callback
-from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.const import UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers import translation
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.components.number import NumberEntity, NumberEntityDescription
+from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
 
 _LOGGER = logging.getLogger(__name__)
 
-default_values = {
-    "delayTime": {
-        "icon": "mdi:timer-plus",
-        "native_unit_of_measurement": UnitOfTime.MINUTES,
-    },
-    "rinseIterations": {
-        "icon": "mdi:rotate-right",
-    },
-    "mainWashTime": {
-        "icon": "mdi:clock-start",
-        "native_unit_of_measurement": UnitOfTime.MINUTES,
-    },
-    "dryLevel": {
-        "icon": "mdi:hair-dryer",
-    },
-    "tempLevel": {
-        "icon": "mdi:thermometer",
-        "native_unit_of_measurement": UnitOfTemperature.CELSIUS,
-    },
-    "antiCreaseTime": {
-        "icon": "mdi:timer",
-        "native_unit_of_measurement": UnitOfTime.MINUTES,
-    },
-    "sterilizationStatus": {
-        "icon": "mdi:clock-start",
-    },
-}
+# Appliance settings shown as a number: key, name, icon
+SETTINGS = (
+    ("waterHard", "Water hardness", "mdi:water-opacity"),
+    ("multiDosingLevelRA", "Rinse aid dose", "mdi:cup-water"),
+)
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     hon = hass.data[DOMAIN][entry.unique_id]
-    translations = await translation.async_get_translations(
-        hass, hass.config.language, "entity"
-    )
-
     appliances = []
     for appliance in hon.appliances:
         coordinator = await hon.async_get_coordinator(appliance)
         device = coordinator.device
 
-        #command = device.settings_command()
+        if device.has_programs and "startProgram.delayTime" in device.settings:
+            appliances.append(HonProgramDelay(coordinator, "delayTime", "Start delay option", "mdi:timer-plus"))
 
-        for key in coordinator.device.settings:
-            parameter = coordinator.device.settings[key]
-            if(isinstance(parameter, HonParameterRange)
-            and key.startswith("startProgram.")):
-
-                default_value = default_values.get(parameter.key, {})
-                translation_key = coordinator.device.appliance_type.lower() + '_' + parameter.key.lower()
-                
-                #name=translations.get(f"component.hon.entity.number.{translation_key}.name", parameter.key),
-
+        for key, name, icon in SETTINGS:
+            if isinstance(device.settings.get(f"settings.{key}"), HonParameterRange):
                 description = NumberEntityDescription(
-                    key=key,
-                    name=f"{parameter.key}",
+                    key=f"settings.{key}",
+                    name=name,
                     entity_category=EntityCategory.CONFIG,
-                    #entity_category=None,
-                    translation_key = translation_key,
-                    icon=default_value.get("icon", None),
-                    unit_of_measurement=default_value.get("unit_of_measurement", None),
+                    icon=icon,
                 )
-                appliances.extend([HonNumber(hon, coordinator, appliance, description)])
-
-        for key, parameter in coordinator.device.settings.items():
-            if not isinstance(parameter, HonParameterRange):
-                continue
-
-            default_value = default_values.get(parameter.key, {})
-            translation_key = (
-                coordinator.device.appliance_type.lower() + "_" + parameter.key.lower()
-            )
-
-            description = NumberEntityDescription(
-                key=key,
-                name=translations.get(
-                    f"component.hon.entity.number.{translation_key}.name", parameter.key
-                ),
-                entity_category=EntityCategory.CONFIG,
-                translation_key=translation_key,
-                icon=default_value.get("icon"),
-                native_unit_of_measurement=default_value.get(
-                    "native_unit_of_measurement"
-                ),
-            )
-            appliances.append(HonNumber(hon, coordinator, appliance, description))
+                appliances.append(HonNumber(hon, coordinator, appliance, description))
 
     async_add_entities(appliances)
+
+
+class HonProgramDelay(HonProgramEntity, NumberEntity):
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def native_min_value(self) -> float:
+        return self._parameter.min if self._parameter else 0
+
+    @property
+    def native_max_value(self) -> float:
+        return self._parameter.max if self._parameter else 0
+
+    @property
+    def native_step(self) -> float:
+        return self._parameter.step if self._parameter else 1
+
+    @property
+    def native_value(self) -> float | None:
+        return self._parameter.value if self._parameter else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._set_parameter(int(value))
 
 
 class HonBaseNumberEntity(CoordinatorEntity, NumberEntity):
@@ -151,6 +116,7 @@ class HonBaseNumberEntity(CoordinatorEntity, NumberEntity):
 
 class HonNumber(HonBaseNumberEntity):
     _attr_has_entity_name = False  
+    _attr_mode = NumberMode.BOX
 
     def __init__(self, hon, coordinator, appliance, description) -> None:
         super().__init__(coordinator, appliance, description.key, description.name)
@@ -163,6 +129,7 @@ class HonNumber(HonBaseNumberEntity):
         #self._attr_name = f"{self._name} {param_display}"
         #_LOGGER.error(self._attr_name)
         self._attr_unique_id = f"{self._mac}-number-{description.key}"
+        self._refresh_bounds()
 
     def _get_setting(self):
         return self._device.get_setting(self.entity_description.key)
@@ -177,13 +144,17 @@ class HonNumber(HonBaseNumberEntity):
     @property
     def native_value(self) -> float | None:
         setting = self._get_setting()
-        return None if setting is None else setting.value
+        if setting is None:
+            return None
+        # The command holds its default until it is sent, the device has the real value
+        return self._device.getFloat(setting.key) if self._device.has(setting.key) else setting.value
 
     async def async_set_native_value(self, value: float) -> None:
         command_name, parameter_name = self.entity_description.key.split(".", 1)
         if command_name == "settings":
             command = self._device.settings_command({parameter_name: value})
-            await command.send()
+            if not await command.send():
+                raise HomeAssistantError(f"hOn rejected the change of {self._attr_name}")
             await self.coordinator.async_request_refresh()
             return
 

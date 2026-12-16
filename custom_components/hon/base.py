@@ -55,6 +55,7 @@ class HonBaseCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         #data = await self._hon.async_get_context(self._device)
         await self._device.load_context()
+        await self._device.refresh_slow_data()
 
         #data = await self._hon.async_get_state(self._mac, self._type_name)
         #if( self._device != None ):

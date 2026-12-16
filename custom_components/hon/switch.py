@@ -7,15 +7,26 @@ from .const import DOMAIN
 from .device import HonDevice, STICKY_PARAMETERS
 from .parameter import HonParameter, HonParameterFixed, HonParameterEnum, HonParameterRange, HonParameterProgram
 from .base import HonBaseCoordinator, HonBaseSwitchEntity
+from .binary_sensor import PROGRAM_OPTIONS
+from .program import HonProgramEntity
 
 
 from homeassistant.core import callback
 from homeassistant.const import STATE_ON, STATE_OFF
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.components.switch import SwitchEntityDescription, SwitchEntity
 
 _LOGGER = logging.getLogger(__name__)
+
+DISHWASHER_OPTIONS = (
+    ("ecoExpress", "Eco express", "mdi:sprout"),
+    ("halfLoad", "Half load", "mdi:circle-half-full"),
+    ("extraDry", "Extra dry", "mdi:weather-sunny"),
+    ("openDoor", "Open door at end", "mdi:door-open"),
+)
 
 @dataclass(frozen=True)
 class HonControlSwitchEntityDescription(SwitchEntityDescription):
@@ -37,6 +48,19 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
     for appliance in hon.appliances:
         coordinator = await hon.async_get_coordinator(appliance)
         device = coordinator.device
+
+        if device.has_programs:
+            for key, name, icon in PROGRAM_OPTIONS + DISHWASHER_OPTIONS:
+                if f"startProgram.{key}" in device.settings:
+                    appliances.append(HonProgramOptionSwitch(coordinator, key, f"{name} option", icon))
+
+        if isinstance(device.settings.get("settings.buzzerDisabled"), HonParameterRange):
+            appliances.append(HonBuzzerSwitch(coordinator, appliance, HonSwitchEntityDescription(
+                key="buzzerDisabled",
+                name="Buzzer",
+                icon="mdi:volume-high",
+                entity_category=EntityCategory.CONFIG,
+            )))
 
         if (("settings" in device.commands) 
             and (device.get("silentSleepStatus", "N/A") != "N/A")):
@@ -167,6 +191,42 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
     async_add_entities(appliances)
 
 
+
+
+class HonProgramOptionSwitch(HonProgramEntity, SwitchEntity):
+    """Option of the selected program, sent by the start button."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and isinstance(self._parameter, HonParameterRange)
+
+    @property
+    def is_on(self) -> bool | None:
+        return str(self._parameter.value) == "1" if self._parameter else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._set_parameter(1)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._set_parameter(0)
+
+
+class HonBuzzerSwitch(HonBaseSwitchEntity):
+    @property
+    def is_on(self) -> bool | None:
+        return self._device.get(self._key) == "0" if self._device.has(self._key) else None
+
+    async def _async_send(self, value) -> None:
+        if not await self._device.settings_command({self._key: value}).send():
+            raise HomeAssistantError("hOn rejected the change of the buzzer")
+        self._device.set(self._key, value)
+        self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_send("0")
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_send("1")
 
 
 class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
