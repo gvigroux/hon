@@ -28,11 +28,11 @@ PLATFORMS = [
     "sensor",
     "binary_sensor",
     "button",
+    "number",
+    "select",
     "switch"
 ]
 
-"""     "number",
-    "select", """
 
 
 AUTH_API        = "https://account2.hon-smarthome.com/SmartHome"

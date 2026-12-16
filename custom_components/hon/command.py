@@ -5,12 +5,13 @@ import logging
 _LOGGER = logging.getLogger(__name__)
 
 class HonCommand:
-    def __init__(self, name, attributes, connector, device, multi=None, program=""):
+    def __init__(self, name, attributes, connector, device, multi=None, program="", program_name=None):
         self._connector = connector
         self._device = device
         self._name = name
         self._multi = multi or {}
         self._program = program
+        self._program_name = program_name
         self._description = attributes.get("description", "")
         self._parameters = self._create_parameters(attributes.get("parameters", {}))
         self._ancillary_parameters = self._create_parameters(attributes.get("ancillaryParameters", {}))
@@ -43,6 +44,26 @@ class HonCommand:
     async def send(self):
         parameters = {name: parameter.value for name, parameter in self._parameters.items()}
         return await self._connector.send_command(self._device, self._name, parameters, self.ancillary_parameters)
+
+    async def send_program(self):
+        """Start the program with the same payload as the hOn app."""
+        parameters = {
+            name: parameter.value
+            for name, parameter in self._parameters.items()
+            if not isinstance(parameter, HonParameterProgram) and not parameter.is_empty
+        }
+        ancillary = {
+            name: parameter.value
+            for name, parameter in self._ancillary_parameters.items()
+            if not isinstance(parameter, HonParameterProgram)
+        }
+        return await self._connector.send_command(self._device, self._name, parameters, ancillary, self._program_name)
+
+    def reset(self):
+        """Set every parameter back to the default of the program."""
+        for parameter in self._parameters.values():
+            if isinstance(parameter, (HonParameterRange, HonParameterEnum)) and not isinstance(parameter, HonParameterProgram):
+                parameter.reset()
 
     def get_programs(self):
         return self._multi

@@ -234,6 +234,19 @@ class HonConnection:
             _LOGGER.debug(f"Maintenance for mac[{device.mac_address}] type [{device.appliance_type}] {data}")
             return data.get("payload") or {}
 
+    async def reset_maintenance(self, device, counter):
+        """Confirm a cleaning, with the same calls as the hOn app."""
+        await self._ensure_session()
+        if counter == "filterCleaning" and device.appliance_type in ("WM", "WD"):
+            url = f"{API_URL}/notification/v1/filter-cleaning/{device.mac_address}"
+            body = None
+        else:
+            url = f"{API_URL}/commands/v1/resetCounter"
+            body = {"macAddress": device.mac_address, "counterType": counter}
+        async with self._session.post(url, headers=self._headers, json=body) as response:
+            _LOGGER.debug("Reset of %s for %s: HTTP %s", counter, device.name, response.status)
+            return response.status in (200, 201, 204)
+
     @property
     def _headers(self):
         return {
@@ -285,7 +298,7 @@ class HonConnection:
         return False
 
 
-    async def send_command(self, device, command, parameters, ancillary_parameters):
+    async def send_command(self, device, command, parameters, ancillary_parameters, program_name=None):
 
         await self._ensure_session()
 
@@ -320,6 +333,8 @@ class HonConnection:
                 command["programName"] = (
                     f"PROGRAMS.WM_WD.{program.upper()}"
                 )
+        if program_name:
+            command["programName"] = program_name
             
         _LOGGER.debug((f"Command sent (send_command): {command}"))
 

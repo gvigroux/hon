@@ -20,6 +20,10 @@ class HonParameter:
         return self._value if self._value is not None else "0"
 
     @property
+    def is_empty(self):
+        return self._value is None
+
+    @property
     def category(self):
         return self._category
 
@@ -72,6 +76,9 @@ class HonParameterRange(HonParameter):
     def dump(self):
         return f"{self.key}: \t\t[{self._min} - {self._max}] - Default: {self._default} - Step: {self._step}"
 
+    def reset(self):
+        self._value = self._default
+
     @property
     def min(self):
         return self._min
@@ -121,6 +128,9 @@ class HonParameterEnum(HonParameter):
     @property
     def default(self):
         return self._default
+
+    def reset(self):
+        self._value = self._default or "0"
 
     @property
     def values(self):

@@ -56,6 +56,7 @@ class HonDevice(CoordinatorEntity):
         self._maintenance           = {}
         self._slow_data_due         = time.monotonic() + SLOW_DATA_INTERVAL
         self._cycle_active          = False
+        self._selected_program      = None
 
 
     def __getitem__(self, item):
@@ -116,6 +117,38 @@ class HonDevice(CoordinatorEntity):
 
     def has(self, item, default=None):
         return self.get(item) != None
+
+    @property
+    def has_programs(self):
+        """True for the appliances that run a program chosen by the user."""
+        command = self._commands.get("startProgram")
+        return self._type_id in CYCLE_TYPES and command is not None and bool(command.get_programs())
+
+    @property
+    def selected_program(self):
+        return self._selected_program
+
+    def select_program(self, program):
+        """Choose the program of the start button. Nothing is sent to the appliance."""
+        self._commands["startProgram"].set_program(program)
+        self._commands["startProgram"].reset()
+        self._selected_program = program
+
+    def program_parameter(self, key):
+        """Return a parameter of the selected program, or None when it can't be changed."""
+        if self._selected_program is None:
+            return None
+        parameter = self._commands["startProgram"].get_programs()[self._selected_program].parameters.get(key)
+        return None if isinstance(parameter, HonParameterFixed) else parameter
+
+    async def start_selected_program(self):
+        return await self._commands["startProgram"].get_programs()[self._selected_program].send_program()
+
+    async def reset_maintenance(self, counter):
+        if not await self._hon.reset_maintenance(self, counter):
+            return False
+        self._slow_data_due = time.monotonic()
+        return True
 
     def program_positions(self):
         """Map each selector position to the names of the standard programs on it."""
@@ -375,9 +408,9 @@ class HonDevice(CoordinatorEntity):
                 self._commands[command] = HonCommand(command, attr.get("setParameters"), self._hon, self)
             elif "parameters" in attr[list(attr)[0]]:
                 multi = {}
-                for program, attr2 in attr.items():
-                    program = program.split(".")[-1].lower()
-                    cmd = HonCommand(command, attr2, self._hon, self, multi=multi, program=program)
+                for program_name, attr2 in attr.items():
+                    program = program_name.split(".")[-1].lower()
+                    cmd = HonCommand(command, attr2, self._hon, self, multi=multi, program=program, program_name=program_name)
                     multi[program] = cmd
                     self._commands[command] = cmd
 
