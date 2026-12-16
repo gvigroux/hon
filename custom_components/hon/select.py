@@ -83,7 +83,9 @@ class HonProgramSelect(HonProgramEntity, SelectEntity):
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "program", "Selected program", "mdi:playlist-play")
         self._attr_translation_key = "programs_" + self._device.appliance_type.lower()
-        self._attr_options = sorted(self._device.commands["startProgram"].get_programs())
+        # The voice assistant programs repeat the standard ones under the same names
+        programs = self._device.commands["startProgram"].get_programs()
+        self._attr_options = sorted(program for program in programs if not program.startswith("iot_voice_"))
 
     @property
     def available(self) -> bool:

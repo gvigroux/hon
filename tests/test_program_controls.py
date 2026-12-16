@@ -64,7 +64,10 @@ WM_COMMANDS = {
     "stopProgram": {"parameters": {"onOffStatus": _fixed("0")}},
 }
 DW_COMMANDS = {
-    "startProgram": {"PROGRAMS.DW.ECO": {"parameters": {"prCode": _fixed("8"), "openDoor": _range(0, 1, 1, 0)}}},
+    "startProgram": {
+        "PROGRAMS.DW.ECO": {"parameters": {"prCode": _fixed("8"), "openDoor": _range(0, 1, 1, 0)}},
+        "PROGRAMS.DW.IOT_VOICE_ECO": {"parameters": {"prCode": _fixed("8"), "openDoor": _range(0, 1, 1, 0)}},
+    },
     "settings": {"setParameters": {"parameters": {
         "buzzerDisabled": _range(0, 1, 1, 0), "waterHard": _range(0, 7, 1, 4), "multiDosingLevelRA": _range(0, 6, 1, 4),
     }}},
@@ -208,6 +211,12 @@ async def test_dishwasher_settings_keep_the_other_values():
     assert found["switch.Buzzer"].is_on is False
     await found["number.Water hardness"].async_set_native_value(5.0)
     assert hon.send_command.await_args.args[2] == {"buzzerDisabled": 1, "waterHard": 5, "multiDosingLevelRA": 3}
+
+
+@pytest.mark.asyncio
+async def test_voice_programs_are_not_listed():
+    found, _, _ = await _setup(9, "DW", DW_COMMANDS, {"machMode": "1"})
+    assert found["select.Selected program"].options == ["eco"]
 
 
 @pytest.mark.asyncio
