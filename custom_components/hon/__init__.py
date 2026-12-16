@@ -119,6 +119,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
         await coordinator.device.load_commands()
         await coordinator.device.load_statistics()
+        try:
+            await coordinator.device.load_maintenance()
+        except Exception as e:
+            _LOGGER.debug("Unable to load maintenance data: %s", e)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
