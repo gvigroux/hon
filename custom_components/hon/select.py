@@ -8,7 +8,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .device import HonDevice
-from .parameter import HonParameterFixed, HonParameterEnum, HonParameterProgram
+from .parameter import HonParameterFixed, HonParameterEnum, HonParameterProgram, HonParameterRange
 from .program import HonProgramEntity
 
 
@@ -46,6 +46,8 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
             ):
                 if f"startProgram.{key}" in device.settings:
                     appliances.append(HonProgramOptionSelect(coordinator, key, name, icon))
+            if "startProgram.dirtyLevel" in device.settings:
+                appliances.append(HonSoilLevelSelect(coordinator, "dirtyLevel", "Soil level option", "mdi:liquid-spot"))
 
         for key, parameter in coordinator.device.settings.items():
             # Program parameters have their own entities, the climate entity has the rest
@@ -91,6 +93,10 @@ class HonProgramSelect(HonProgramEntity, SelectEntity):
     def current_option(self) -> str | None:
         return self._device.selected_program
 
+    @property
+    def extra_state_attributes(self):
+        return {"estimated_minutes": self._device.estimated_minutes()}
+
     async def async_select_option(self, option: str) -> None:
         self._device.select_program(option)
         self.coordinator.async_update_listeners()
@@ -112,6 +118,21 @@ class HonProgramOptionSelect(HonProgramEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         self._set_parameter(option)
+
+
+class HonSoilLevelSelect(HonProgramOptionSelect):
+    """Soil level, which sets how long the program takes."""
+
+    @property
+    def options(self) -> list[str]:
+        parameter = self._parameter
+        if not isinstance(parameter, HonParameterRange):
+            return []
+        return [str(level) for level in range(int(parameter.min), int(parameter.max) + 1, int(parameter.step))]
+
+    @property
+    def extra_state_attributes(self):
+        return {"estimated_minutes": {level: self._device.estimated_minutes(level) for level in self.options}}
 
 
 class HonSelect(HonDevice, SelectEntity):

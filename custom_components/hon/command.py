@@ -13,6 +13,7 @@ class HonCommand:
         self._program = program
         self._program_name = program_name
         self._description = attributes.get("description", "")
+        self._remaining_times = attributes.get("remainingTimes", {})
         self._parameters = self._create_parameters(attributes.get("parameters", {}))
         self._ancillary_parameters = self._create_parameters(attributes.get("ancillaryParameters", {}))
 
@@ -64,6 +65,18 @@ class HonCommand:
         for parameter in self._parameters.values():
             if isinstance(parameter, (HonParameterRange, HonParameterEnum)) and not isinstance(parameter, HonParameterProgram):
                 parameter.reset()
+
+    def estimated_minutes(self, soil_level=None):
+        """Duration with the current options, from the same table as the hOn app."""
+        values = {key: str(parameter.value) for key, parameter in self._parameters.items()}
+        minutes = self._remaining_times.get("dirtyLevel", {}).get(soil_level or values.get("dirtyLevel"))
+        # The table has no clear value for the cycles with steam
+        if minutes is None or values.get("steamLevel", "0") != "0":
+            return None
+        for key, times in self._remaining_times.items():
+            if key not in ("dirtyLevel", "steamLevel"):
+                minutes += times.get("wash", {}).get(values.get(key), 0)
+        return minutes
 
     def get_programs(self):
         return self._multi

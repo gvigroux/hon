@@ -28,6 +28,12 @@ def _enum(values, default):
     return {"typology": "enum", "enumValues": values, "defaultValue": default}
 
 
+CUSTOM_WASH_TIMES = {
+    "dirtyLevel": {"1": 77, "2": 107, "3": 117, "default": "77"},
+    "prewash": {"wash": {"0": 0, "1": 20}, "dryTypeC": {"0": 0, "1": 15}},
+    "spinSpeed": {"wash": {"0": -6, "400": 0, "1200": 0}},
+    "steamLevel": {"steamType": {"1": 8, "2": 0}},
+}
 WM_COMMANDS = {
     "startProgram": {
         "PROGRAMS.WM_WD.MIX_AND_COLOUR_59": {
@@ -37,6 +43,17 @@ WM_COMMANDS = {
                 "temp": _enum([0, 20, 30, 40], "40"), "spinSpeed": _enum([0, 400, 800, 1200], "1200"),
             },
             "ancillaryParameters": {"programFamily": _enum(["dashboard"], "[dashboard]")},
+        },
+        "PROGRAMS.WM_WD.IOT_WASH_100_CUSTOM_WASH": {
+            "parameters": {
+                "prCode": _fixed("4"), "dirtyLevel": _range(1, 3, 1, 1), "prewash": _range(0, 1, 1, 0), "steamLevel": _fixed("0"),
+                "spinSpeed": _enum([0, 400, 1200], "1200"),
+            },
+            "remainingTimes": CUSTOM_WASH_TIMES,
+        },
+        "PROGRAMS.WM_WD.IOT_WASH_100_CUSTOM_WASH_STEAM": {
+            "parameters": {"prCode": _fixed("4"), "dirtyLevel": _range(1, 3, 1, 1), "steamLevel": _fixed("2")},
+            "remainingTimes": CUSTOM_WASH_TIMES,
         },
         "PROGRAMS.WM_WD.DRAIN_SPIN": {
             "parameters": {"onOffStatus": _fixed("1"), "prCode": _fixed("2"), "prewash": _fixed("0"), "spinSpeed": _enum([0, 1200], "1200")},
@@ -128,6 +145,29 @@ async def test_options_follow_the_selected_program():
     assert not found["switch.Prewash option"].available
     await program.async_select_option("mix_and_colour_59")
     assert found["switch.Prewash option"].is_on is False
+
+
+@pytest.mark.asyncio
+async def test_soil_level_sets_the_duration():
+    found, _, hon = await _washer()
+    program, soil = found["select.Selected program"], found["select.Soil level option"]
+    assert not soil.available
+    assert program.extra_state_attributes == {"estimated_minutes": None}
+    await program.async_select_option("iot_wash_100_custom_wash")
+    assert (soil.options, soil.current_option) == (["1", "2", "3"], "1")
+    assert soil.extra_state_attributes == {"estimated_minutes": {"1": 77, "2": 107, "3": 117}}
+    await soil.async_select_option("3")
+    await found["switch.Prewash option"].async_turn_on()
+    await found["select.Spin speed option"].async_select_option("0")
+    assert program.extra_state_attributes == {"estimated_minutes": 131}
+    assert soil.extra_state_attributes == {"estimated_minutes": {"1": 91, "2": 121, "3": 131}}
+    await found["button.Start selected program"].async_press()
+    assert hon.send_command.await_args.args[2]["dirtyLevel"] == 3
+    await program.async_select_option("iot_wash_100_custom_wash_steam")
+    assert soil.available
+    assert program.extra_state_attributes == {"estimated_minutes": None}
+    await program.async_select_option("drain_spin")
+    assert not soil.available
 
 
 @pytest.mark.asyncio

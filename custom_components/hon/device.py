@@ -141,6 +141,11 @@ class HonDevice(CoordinatorEntity):
         parameter = self._commands["startProgram"].get_programs()[self._selected_program].parameters.get(key)
         return None if isinstance(parameter, HonParameterFixed) else parameter
 
+    def estimated_minutes(self, soil_level=None):
+        if self._selected_program is None:
+            return None
+        return self._commands["startProgram"].get_programs()[self._selected_program].estimated_minutes(soil_level)
+
     async def start_selected_program(self):
         return await self._commands["startProgram"].get_programs()[self._selected_program].send_program()
 
