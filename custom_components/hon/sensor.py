@@ -23,6 +23,7 @@ from homeassistant.const import (
 )
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, APPLIANCE_TYPE
@@ -217,11 +218,24 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
             ("temp0to30", "Washes up to 30°C"),
             ("temp40", "Washes at 40°C"),
             ("temp60to90", "Washes at 60-90°C"),
+            ("temp45to55", "Washes at 45-55°C"),
+            ("temp60to65", "Washes at 60-65°C"),
+            ("temp70to75", "Washes at 70-75°C"),
         ):
             if device.has(key):
                 appliances.extend([HonBaseTemperatureCounter(hass, coordinator, entry, appliance, key, name)])
 
+        if any(device.has(key) for key in HonBaseTotalCycles.BANDS):
+            appliances.extend([HonBaseTotalCycles(hass, coordinator, entry, appliance)])
+        for position, programs in device.program_positions().items():
+            if device.has(f"program{position}"):
+                appliances.extend([HonBaseProgramCycles(hass, coordinator, entry, appliance, position, programs)])
+
         # DW additional sensors
+        if device.has("detectedLoadLevel"):
+            appliances.extend([HonBaseRawLevel(hass, coordinator, entry, appliance, "detectedLoadLevel", "Detected load level", "mdi:dishwasher")])
+        if device.has("currentCycleTime"):
+            appliances.extend([HonBaseCurrentCycleTime(hass, coordinator, entry, appliance)])
         if device.has("waterHard"):
             appliances.extend([HonBaseWaterHardness(hass, coordinator, entry, appliance)])
         if device.has("delayTime"):
@@ -236,6 +250,17 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
         # Statistics sensors
         if device.get("statistics.programsCounter") is not None:
             appliances.extend([HonBaseProgramsCounter(hass, coordinator, entry, appliance)])
+            if device.get("statistics.mostUsedPrograms") is not None:
+                appliances.extend([HonBaseMostUsedProgram(hass, coordinator, entry, appliance)])
+
+        # Dates kept by the cloud
+        for key, name, icon, enabled in (
+            ("lastSelfClean", "Last self clean", "mdi:calendar-check", True),
+            ("lastCheckUp", "Last check-up", "mdi:calendar-search", True),
+            ("attributes.lastConnEvent.instantTime", "Last connection change", "mdi:cloud-clock", False),
+        ):
+            if device.has(key):
+                appliances.extend([HonBaseTimestamp(hass, coordinator, entry, appliance, key, name, icon, enabled)])
 
         # Hood: current suction (fan) speed, 0 = off .. 5 = max
         if device.appliance_type == "HO" and device.has("windSpeed"):
@@ -775,6 +800,74 @@ class HonBaseTemperatureCounter(HonBaseSensorEntity):
             self._attr_native_value = int(self._device.get(self._key))
         except (TypeError, ValueError):
             self._attr_native_value = None
+
+
+class HonBaseTotalCycles(HonBaseSensorEntity):
+    """Lifetime cycles, the sum of the temperature counters kept by the appliance."""
+    BANDS = ("temp0to30", "temp40", "temp60to90", "temp45to55", "temp60to65", "temp70to75")
+
+    def __init__(self, hass, coordinator, entry, appliance) -> None:
+        super().__init__(coordinator, appliance, "totalCycles", "Total cycles")
+
+        self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+        self._attr_icon = "mdi:counter"
+
+    def coordinator_update(self):
+        values = [self._device.get(key) for key in self.BANDS]
+        try:
+            values = [int(value) for value in values if value is not None]
+        except (TypeError, ValueError):
+            values = []
+        self._attr_native_value = sum(values) if values else None
+
+
+class HonBaseProgramCycles(HonBaseTemperatureCounter):
+    """Cycles of one selector position. Some washers wrap this counter at 256."""
+    def __init__(self, hass, coordinator, entry, appliance, position, programs) -> None:
+        name = " / ".join(program.replace("_", " ").capitalize() for program in programs)
+        super().__init__(hass, coordinator, entry, appliance, f"program{position}", f"{name} cycles")
+
+        self._attr_entity_registry_enabled_default = False
+        self._attr_extra_state_attributes = {"position": position, "programs": programs}
+
+
+class HonBaseMostUsedProgram(HonBaseSensorEntity):
+    def __init__(self, hass, coordinator, entry, appliance) -> None:
+        super().__init__(coordinator, appliance, "statistics.mostUsedPrograms", "Most used program")
+
+        self.translation_key = "programs_" + self._type_name.lower()
+        self._attr_icon = "mdi:star"
+
+    def coordinator_update(self):
+        programs = {
+            item["programName"].split(".")[-1].lower(): item.get("count")
+            for item in self._device.get("statistics.mostUsedPrograms") or []
+            if item.get("programName")
+        }
+        self._attr_native_value = next(iter(programs), None)
+        self._attr_extra_state_attributes = {"programs": programs}
+
+
+class HonBaseTimestamp(HonBaseSensorEntity):
+    def __init__(self, hass, coordinator, entry, appliance, key, name, icon, enabled=True) -> None:
+        super().__init__(coordinator, appliance, key, name)
+
+        self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        self._attr_entity_registry_enabled_default = enabled
+        self._attr_icon = icon
+
+    def coordinator_update(self):
+        value = dt_util.parse_datetime(str(self._device.get(self._key)))
+        self._attr_native_value = value if value and value.tzinfo else None
+
+
+class HonBaseCurrentCycleTime(HonBaseSensorEntity):
+    def __init__(self, hass, coordinator, entry, appliance) -> None:
+        super().__init__(coordinator, appliance, "currentCycleTime", "Current cycle time")
+
+        self._attr_icon = "mdi:timer-outline"
+        self._attr_entity_registry_enabled_default = False
 
 
 class HonBaseCurrentWashCycle(HonBaseSensorEntity):

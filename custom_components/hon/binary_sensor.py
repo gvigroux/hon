@@ -12,6 +12,7 @@ from .base import HonBaseCoordinator, HonBaseBinarySensorEntity
 from homeassistant.core import callback
 from homeassistant.helpers import entity_platform
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.helpers.entity import EntityCategory
 
 from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
@@ -19,6 +20,25 @@ from homeassistant.components.binary_sensor import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+PROGRAM_OPTION_TYPES = (
+    APPLIANCE_TYPE.WASHING_MACHINE,
+    APPLIANCE_TYPE.WASH_DRYER,
+    APPLIANCE_TYPE.TUMBLE_DRYER,
+    APPLIANCE_TYPE.DISH_WASHER,
+)
+
+PROGRAM_OPTIONS = (
+    ("prewash", "Prewash", "mdi:washing-machine"),
+    ("hygiene", "Hygiene", "mdi:shield-check"),
+    ("anticrease", "Anti-crease", "mdi:iron-outline"),
+    ("goodNight", "Good night", "mdi:weather-night"),
+    ("extraRinse1", "Extra rinse 1", "mdi:water-plus"),
+    ("extraRinse2", "Extra rinse 2", "mdi:water-plus"),
+    ("extraRinse3", "Extra rinse 3", "mdi:water-plus"),
+    ("acquaplus", "Acquaplus", "mdi:waves"),
+    ("intensive", "Intensive", "mdi:pot-steam"),
+)
 
 async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> None:
 
@@ -100,6 +120,22 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
         if device.has("ecoExpress"):
             appliances.extend([HonBaseGenericStatus(hass, coordinator, entry, appliance, "ecoExpress", "Eco express", BinarySensorDeviceClass.RUNNING)])
 
+        # Options of the selected program (washing machines, dryers and dishwashers)
+        if appliance["applianceTypeId"] in PROGRAM_OPTION_TYPES:
+            for key, name, icon in PROGRAM_OPTIONS:
+                if device.has(key):
+                    appliances.extend([HonBaseProgramOption(hass, coordinator, entry, appliance, key, name, icon)])
+
+        # AC self-cleaning
+        if device.has("selfCleaningStatus"):
+            appliances.extend([HonBaseGenericStatus(hass, coordinator, entry, appliance, "selfCleaningStatus", "Self clean", BinarySensorDeviceClass.RUNNING)])
+        if device.has("selfCleaning56Status"):
+            appliances.extend([HonBaseGenericStatus(hass, coordinator, entry, appliance, "selfCleaning56Status", "Steri clean 56°C", BinarySensorDeviceClass.RUNNING)])
+
+        # Cloud connection of the appliance
+        if device.get("attributes.lastConnEvent.category") is not None:
+            appliances.extend([HonBaseConnected(hass, coordinator, entry, appliance)])
+
         # Induction Hob (HAISJ64MC) settings
         for i in range(1, 5):
            if device.has(f"onOffStatusZ{i}"):
@@ -119,6 +155,24 @@ class HonBaseGenericStatus(HonBaseBinarySensorEntity):
         super().__init__(coordinator, appliance, key, name)
         self._attr_device_class = device_class
 
+
+
+class HonBaseProgramOption(HonBaseBinarySensorEntity):
+    def __init__(self, hass, coordinator, entry, appliance, key, name, icon) -> None:
+        super().__init__(coordinator, appliance, key, name)
+        self._attr_icon = icon
+
+
+class HonBaseConnected(HonBaseBinarySensorEntity):
+    def __init__(self, hass, coordinator, entry, appliance) -> None:
+        super().__init__(coordinator, appliance, "connected", "Connected")
+
+        self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+        self._attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def coordinator_update(self):
+        category = self._device.get("attributes.lastConnEvent.category")
+        self._attr_is_on = None if category is None else category == "CONNECTED"
 
 
 class HonBaseOnOff(HonBaseBinarySensorEntity):
