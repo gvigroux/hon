@@ -4,7 +4,8 @@
   "codeowners": ["@gvigroux"],
   "config_flow": true,
   "documentation": "https://github.com/gvigroux/hon",
-  "iot_class": "cloud_polling",
+  "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/gvigroux/hon/issues",
+  "requirements": ["paho-mqtt>=2.0.0"],
   "version": "0.8.7"
 }

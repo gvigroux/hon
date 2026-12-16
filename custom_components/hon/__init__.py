@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError, ConfigEntryNotReady
 from .const import DOMAIN, PLATFORMS
 from .hon import HonConnection, get_hOn_mac
 from .device import HonDevice
+from .realtime import HonRealtime
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,8 +120,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
         await coordinator.device.load_commands()
         await coordinator.device.load_statistics()
+        try:
+            await coordinator.device.load_maintenance()
+        except Exception as e:
+            _LOGGER.debug("Unable to load maintenance data: %s", e)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    entry.async_create_background_task(hass, HonRealtime(hass, hon).run(), "hon_realtime")
 
 
     async def handle_oven_start(call):

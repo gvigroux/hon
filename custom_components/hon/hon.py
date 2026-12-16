@@ -76,6 +76,25 @@ class HonConnection:
     def appliances(self):
         return self._appliances
 
+    @property
+    def mobile_id(self):
+        return self._mobile_id
+
+    @property
+    def id_token(self):
+        return self._id_token
+
+    def get_coordinator(self, mac):
+        return self._coordinator_dict.get(mac)
+
+    async def async_get_mqtt_signature(self):
+        """Return the signature the real-time channel asks for, valid with the current id token."""
+        await self._ensure_session()
+        async with self._session.get(f"{API_URL}/auth/v1/introspection", headers=self._headers) as resp:
+            if resp.status != 200:
+                return None
+            return ((await resp.json()).get("payload") or {}).get("tokenSigned")
+
     async def async_get_existing_coordinator(self, mac):
         if mac in self._coordinator_dict:
             return self._coordinator_dict[mac]
@@ -223,6 +242,30 @@ class HonConnection:
             _LOGGER.debug(f"Statistic for mac[{device.mac_address}] type [{device.appliance_type}] {data}")
             return data.get("payload", {})
 
+    async def load_maintenance(self, device):
+        url = f"{API_URL}/commands/v1/maintenance-cycle"
+        params = {"macAddress": device.mac_address}
+        async with self._session.get(url, params=params, headers=self._headers) as response:
+            if response.status != 200:
+                _LOGGER.debug("No maintenance data for %s (HTTP %s)", device.name, response.status)
+                return {}
+            data = await response.json()
+            _LOGGER.debug(f"Maintenance for mac[{device.mac_address}] type [{device.appliance_type}] {data}")
+            return data.get("payload") or {}
+
+    async def reset_maintenance(self, device, counter):
+        """Confirm a cleaning, with the same calls as the hOn app."""
+        await self._ensure_session()
+        if counter == "filterCleaning" and device.appliance_type in ("WM", "WD"):
+            url = f"{API_URL}/notification/v1/filter-cleaning/{device.mac_address}"
+            body = None
+        else:
+            url = f"{API_URL}/commands/v1/resetCounter"
+            body = {"macAddress": device.mac_address, "counterType": counter}
+        async with self._session.post(url, headers=self._headers, json=body) as response:
+            _LOGGER.debug("Reset of %s for %s: HTTP %s", counter, device.name, response.status)
+            return response.status in (200, 201, 204)
+
     @property
     def _headers(self):
         return {
@@ -274,7 +317,7 @@ class HonConnection:
         return False
 
 
-    async def send_command(self, device, command, parameters, ancillary_parameters):
+    async def send_command(self, device, command, parameters, ancillary_parameters, program_name=None):
 
         await self._ensure_session()
 
@@ -309,6 +352,8 @@ class HonConnection:
                 command["programName"] = (
                     f"PROGRAMS.WM_WD.{program.upper()}"
                 )
+        if program_name:
+            command["programName"] = program_name
             
         _LOGGER.debug((f"Command sent (send_command): {command}"))
 
