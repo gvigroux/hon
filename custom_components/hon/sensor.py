@@ -253,6 +253,16 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
             if device.get("statistics.mostUsedPrograms") is not None:
                 appliances.extend([HonBaseMostUsedProgram(hass, coordinator, entry, appliance)])
 
+        # Maintenance counters
+        for key, name, icon in (
+            ("filterCleaning", "Filter cleaning due in", "mdi:air-filter"),
+            ("drumCleaning", "Drum cleaning due in", "mdi:washing-machine-alert"),
+            ("drawerCleaning", "Drawer cleaning due in", "mdi:tray-alert"),
+            ("sprayArmsCleaning", "Spray arms cleaning due in", "mdi:sprinkler"),
+        ):
+            if device.has(f"maintenance.{key}.remaining"):
+                appliances.extend([HonBaseMaintenance(hass, coordinator, entry, appliance, key, name, icon)])
+
         # Dates kept by the cloud
         for key, name, icon, enabled in (
             ("lastSelfClean", "Last self clean", "mdi:calendar-check", True),
@@ -846,6 +856,24 @@ class HonBaseMostUsedProgram(HonBaseSensorEntity):
         }
         self._attr_native_value = next(iter(programs), None)
         self._attr_extra_state_attributes = {"programs": programs}
+
+
+class HonBaseMaintenance(HonBaseSensorEntity):
+    """Cycles left until a cleaning is due. A negative value means it is overdue."""
+    def __init__(self, hass, coordinator, entry, appliance, key, name, icon) -> None:
+        super().__init__(coordinator, appliance, f"maintenance.{key}", name)
+
+        self._attr_native_unit_of_measurement = "cycles"
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_icon = icon
+
+    def coordinator_update(self):
+        counter = self._device.get(self._key) or {}
+        self._attr_native_value = counter.get("remaining")
+        self._attr_extra_state_attributes = {
+            "cycles_since_cleaning": counter.get("count"),
+            "cleaning_interval": counter.get("tot"),
+        }
 
 
 class HonBaseTimestamp(HonBaseSensorEntity):

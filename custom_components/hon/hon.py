@@ -223,6 +223,17 @@ class HonConnection:
             _LOGGER.debug(f"Statistic for mac[{device.mac_address}] type [{device.appliance_type}] {data}")
             return data.get("payload", {})
 
+    async def load_maintenance(self, device):
+        url = f"{API_URL}/commands/v1/maintenance-cycle"
+        params = {"macAddress": device.mac_address}
+        async with self._session.get(url, params=params, headers=self._headers) as response:
+            if response.status != 200:
+                _LOGGER.debug("No maintenance data for %s (HTTP %s)", device.name, response.status)
+                return {}
+            data = await response.json()
+            _LOGGER.debug(f"Maintenance for mac[{device.mac_address}] type [{device.appliance_type}] {data}")
+            return data.get("payload") or {}
+
     @property
     def _headers(self):
         return {
