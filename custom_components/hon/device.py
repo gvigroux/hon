@@ -100,6 +100,18 @@ class HonDevice(CoordinatorEntity):
     def has(self, item, default=None):
         return self.get(item) != None
 
+    def program_positions(self):
+        """Map each selector position to the names of the standard programs on it."""
+        command = self._commands.get("startProgram")
+        positions = {}
+        for name, program in (command.get_programs() if command else {}).items():
+            # Downloadable (iot_) programs reuse the position of a standard one
+            position = program.parameters.get("prPosition")
+            if position is None or name.startswith("iot_"):
+                continue
+            positions.setdefault(str(position.value), []).append(name)
+        return positions
+
     def getProgramName(self):
         try:
             # Önce activity.attributes içinde ara
