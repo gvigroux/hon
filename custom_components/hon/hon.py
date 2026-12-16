@@ -76,6 +76,25 @@ class HonConnection:
     def appliances(self):
         return self._appliances
 
+    @property
+    def mobile_id(self):
+        return self._mobile_id
+
+    @property
+    def id_token(self):
+        return self._id_token
+
+    def get_coordinator(self, mac):
+        return self._coordinator_dict.get(mac)
+
+    async def async_get_mqtt_signature(self):
+        """Return the signature the real-time channel asks for, valid with the current id token."""
+        await self._ensure_session()
+        async with self._session.get(f"{API_URL}/auth/v1/introspection", headers=self._headers) as resp:
+            if resp.status != 200:
+                return None
+            return ((await resp.json()).get("payload") or {}).get("tokenSigned")
+
     async def async_get_existing_coordinator(self, mac):
         if mac in self._coordinator_dict:
             return self._coordinator_dict[mac]

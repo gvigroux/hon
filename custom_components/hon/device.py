@@ -29,6 +29,12 @@ CYCLE_TYPES = (
     APPLIANCE_TYPE.DISH_WASHER,
 )
 CYCLE_ACTIVE_MODES = ("2", "3", "9")
+# On a dishwasher, mode 4 is drying with the door open. On the others it is a delayed start.
+DISH_WASHER_ACTIVE_MODES = (*CYCLE_ACTIVE_MODES, "4")
+
+# A value pushed in real time wins over a context read that started before it,
+# or so shortly after it that the cloud may not have stored it yet.
+PUSH_GRACE = 10
 
 class HonDevice(CoordinatorEntity):
     def __init__(self, hon, coordinator, appliance) -> None:
@@ -57,6 +63,7 @@ class HonDevice(CoordinatorEntity):
         self._slow_data_due         = time.monotonic() + SLOW_DATA_INTERVAL
         self._cycle_active          = False
         self._selected_program      = None
+        self._pushed                = {}
 
 
     def __getitem__(self, item):
@@ -219,23 +226,48 @@ class HonDevice(CoordinatorEntity):
         for name, values in self._attributes.pop("shadow", {'NA': 0}).get("parameters").items():
             self._attributes.setdefault("parameters", {})[name] = values["parNewVal"]
     """
+    def apply_push(self, parameters):
+        """Merge values received in real time. Returns True when the machine mode changed."""
+        mode = self.get("machMode")
+        now = time.monotonic()
+        self._pushed.update({name: (value, now) for name, value in parameters.items()})
+        self._attributes.setdefault("parameters", {}).update(parameters)
+        self._apply_sticky()
+        return self.get("machMode") != mode
+
+    def _apply_recent_push(self, started, previous):
+        """Put recent pushed values back, except those changed from Home Assistant since."""
+        self._pushed = {
+            name: (value, received) for name, (value, received) in self._pushed.items()
+            if received > started - PUSH_GRACE and str(previous.get(name, value)) == str(value)
+        }
+        if self._pushed:
+            self._attributes.setdefault("parameters", {}).update(
+                {name: value for name, (value, _) in self._pushed.items()}
+            )
+
     async def load_context(self):
+        started = time.monotonic()
         data = await self._hon.async_get_context(self)
+        previous = self._attributes.get("parameters") or {}
         self._attributes = data or {}
 
         shadow = self._attributes.pop("shadow", None)
         if not shadow:
             _LOGGER.warning("Unable to get device context: no shadow data in: %s", self._attributes)
+            self._apply_recent_push(started, previous)
             return
 
         parameters = shadow.get("parameters")
         if not parameters:
             _LOGGER.warning("Unable to get device context: no parameters in shadow data. %s", self._attributes)
+            self._apply_recent_push(started, previous)
             return
 
         for name, values in parameters.items():
             self._attributes.setdefault("parameters", {})[name] = values.get("parNewVal")
 
+        self._apply_recent_push(started, previous)
         self._apply_sticky()
             
     @property
@@ -433,7 +465,8 @@ class HonDevice(CoordinatorEntity):
                 self._appliance = appliance
 
         if self._type_id in CYCLE_TYPES and self.has("machMode"):
-            active = self.get("machMode") in CYCLE_ACTIVE_MODES
+            dish_washer = self._type_id == APPLIANCE_TYPE.DISH_WASHER
+            active = self.get("machMode") in (DISH_WASHER_ACTIVE_MODES if dish_washer else CYCLE_ACTIVE_MODES)
             if self._cycle_active and not active:
                 self._slow_data_due = min(self._slow_data_due, time.monotonic() + CYCLE_END_DELAY)
             self._cycle_active = active
